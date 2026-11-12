@@ -88,7 +88,7 @@ elif [[ "$FILTER" =~ ^[0-9]+$ ]]; then
 elif [ ${FILTER} = "surf" ]; then
     str_filter="filter='select andate, antime, reportype, varno@body, datum_status@body, eda_spread@errstat, obs_error@errstat, an_depar@body, fg_depar@body, obsvalue@body, vertco_reference_1@body, lat@hdr, lon@hdr where vertco_reference_1@body>900 and vertco_type@body==1',"
 elif [ ${FILTER} = true ]; then
-    str_filter="filter='select andate, antime, reportype, varno@body, datum_status@body, eda_spread@errstat, obs_error@errstat, an_depar@body, fg_depar@body, obsvalue@body, vertco_reference_1@body, vertco_type@body, lat@hdr, lon@hdr where datum_status@body==1',"
+    str_filter="filter='select andate, antime, date@hdr, time@hdr, reportype, varno@body, datum_status@body, eda_spread@errstat, obs_error@errstat, an_depar@body, fg_depar@body, obsvalue@body, vertco_reference_1@body, vertco_type@body, lat@hdr, lon@hdr where datum_status@body==1',"
 else
     str_filter=""
 fi
