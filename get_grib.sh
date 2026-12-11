@@ -30,7 +30,7 @@ NUMBER="${9:-0}"
 TIME="${10:-00:00:00}"
 TYPE="${11:-an}"
 GRID="${12:-24}"
-
+AREA="${13:-}"
 # if stream is oper or lwda, set number to 1 (?????)
 # if [ "$STREAM" = "oper" ] || [ "$STREAM" = "lwda" ]; then
 #     NUMBER="1"
@@ -79,7 +79,19 @@ else
     str_levelist="levelist=${LEVELIST},"
 fi
 
-TARGET="gribfiles/${TYPE}_${PARAM}_${EXPVER}_${CLASS}_${STREAM}_${DATE_START}-${DATE_END}.grib"
+# if AREA is not empty, add area=${AREA} to the retrieve block. otherwise leave empty ('')
+if [ -n "$AREA" ]; then
+    str_area="area=${AREA},"
+    # add area information to the filename, replacing / with _ and removing spaces
+    str_filename_area=$(echo "${AREA}" | sed 's/\//_/g' | sed 's/ //g')
+    # add leading underscore:
+    str_filename_area="_${str_filename_area}"
+else
+    str_area=""
+    str_filename_area=""
+fi
+
+TARGET="gribfiles/${TYPE}_${PARAM}_${EXPVER}_${CLASS}_${STREAM}_${DATE_START}-${DATE_END}${str_filename_area}.grib"
 
 echo "Using mars=${MARS_CMD}, class=${CLASS}, stream=${STREAM}, expver=${EXPVER}, param=${PARAM}"
 echo "Target: ${TARGET}"
@@ -100,6 +112,7 @@ time=${TIME},
 ${str_timespan}
 grid=${GRID},
 ${STR_ITER}
+${str_area}
 type=${TYPE},
 target=\"${TARGET}\"
 "

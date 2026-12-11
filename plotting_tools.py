@@ -1037,7 +1037,7 @@ def _eda_source_files(root, cycle, members, kind):
 
 
 def read_eda_cycle(root, cycle, members=range(1, 11), varno=EDA_DEFAULT_VARNO,
-                   kind='ccma', decode_threads=EDA_DECODE_THREADS):
+                   kind='ccma', decode_threads=EDA_DECODE_THREADS, active_only=False):
     """Read and match the member ODB files of one analysis cycle (no cache).
 
     Reads ``root/<cycle>/member<NNN>_<kind>.odb`` for all ``members`` with
@@ -1060,6 +1060,12 @@ def read_eda_cycle(root, cycle, members=range(1, 11), varno=EDA_DEFAULT_VARNO,
     kind : {'ccma', 'ecma'}
     decode_threads : int
         Threads codc decodes with (see :func:`_limited_cpu_count`).
+    active_only : bool
+        Default False. If True, keep only ``datum_status@body == 1`` rows of the
+        member (the file must have that column) whatever the ``kind``; this is
+        for kinds such as ``'ecma_resat'`` that the ``kind == 'ecma'`` test does
+        not cover. Each member is filtered before the matching, so only data
+        active in all members remain.
 
     Returns
     -------
@@ -1069,7 +1075,8 @@ def read_eda_cycle(root, cycle, members=range(1, 11), varno=EDA_DEFAULT_VARNO,
 
     members = [int(m) for m in members]
     varnos = None if varno is None else np.atleast_1d(varno)
-    columns = list(EDA_MEMBER_COLUMNS) + (['datum_status@body'] if kind == 'ecma' else [])
+    status_filter = kind == 'ecma' or bool(active_only)
+    columns = list(EDA_MEMBER_COLUMNS) + (['datum_status@body'] if status_filter else [])
     def frames():                         # one member file in memory at a time
         for m in members:
             path = _eda_member_path(root, cycle, m, kind)
@@ -1078,7 +1085,7 @@ def read_eda_cycle(root, cycle, members=range(1, 11), varno=EDA_DEFAULT_VARNO,
             keep = np.ones(len(df), dtype=bool)
             if varnos is not None:
                 keep &= np.isin(df['varno@body'].to_numpy(), varnos)
-            if kind == 'ecma':
+            if status_filter:
                 keep &= df['datum_status@body'].to_numpy() == 1
             df = df[list(EDA_MEMBER_COLUMNS)]
             df = df[keep] if not keep.all() else df
@@ -1098,13 +1105,20 @@ def _default_eda_cache_dir():
     return os.path.join(base, 'eda_reliability_cache')
 
 
-def _eda_identity(root, members, varno, kind):
-    """What the cache content depends on (besides the cycle and source files)."""
-    return {'root': os.path.abspath(root), 'kind': kind,
-            'members': [int(m) for m in members],
-            'varno': None if varno is None else sorted(int(v) for v in np.atleast_1d(varno)),
-            'schema': EDA_CACHE_VERSION,
-            'key': [list(ODB_KEY_COLUMNS), ODB_KEY_LATLON_DECIMALS, ODB_KEY_LEVEL_DECIMALS]}
+def _eda_identity(root, members, varno, kind, active_only=False):
+    """What the cache content depends on (besides the cycle and source files).
+
+    ``active_only`` enters the identity (and so the cache file name) only when
+    True: the default identity, and so every existing cache file, is unchanged.
+    """
+    identity = {'root': os.path.abspath(root), 'kind': kind,
+                'members': [int(m) for m in members],
+                'varno': None if varno is None else sorted(int(v) for v in np.atleast_1d(varno)),
+                'schema': EDA_CACHE_VERSION,
+                'key': [list(ODB_KEY_COLUMNS), ODB_KEY_LATLON_DECIMALS, ODB_KEY_LEVEL_DECIMALS]}
+    if active_only:
+        identity['active_only'] = True
+    return identity
 
 
 def _eda_cache_path(cache_dir, root, cycle, identity):
@@ -1185,7 +1199,8 @@ def _eda_cycle_task(task):
             return {'cycle': cycle, 'status': 'cached', 'reason': None}
         datums, values, stats = read_eda_cycle(
             task['root'], cycle, identity['members'], identity['varno'],
-            identity['kind'], task['decode_threads'])
+            identity['kind'], task['decode_threads'],
+            active_only=identity.get('active_only', False))
         if len(datums) == 0:
             return {'cycle': cycle, 'status': 'skipped',
                     'reason': 'no datum is present in all members'}
@@ -1237,7 +1252,7 @@ def eda_cycles(start, end):
 def read_eda_members(root, start, end, members=range(1, 11), varno=EDA_DEFAULT_VARNO,
                      kind='ccma', cache_dir=None, workers=4, rebuild=False,
                      return_stats=False, mp_context='forkserver',
-                     decode_threads=EDA_DECODE_THREADS):
+                     decode_threads=EDA_DECODE_THREADS, active_only=False):
     """Per-member EDA observations of a date range, matched across the members.
 
     For every 00/12 UTC analysis cycle in ``[start, end]`` the files
@@ -1290,6 +1305,13 @@ def read_eda_members(root, start, end, members=range(1, 11), varno=EDA_DEFAULT_V
         '__main__':`` guard (notebooks do not).
     decode_threads : int
         codc decoder threads per read.
+    active_only : bool
+        Default False (no change). If True, keep only ``datum_status@body == 1``
+        rows in every member file, whatever ``kind`` (``kind == 'ecma'`` always
+        does; this is for e.g. ``'ecma_resat'``, whose passive rows would
+        otherwise stay). Needs the ``datum_status@body`` column. It is part of
+        the cache key (an ``'active_only'`` entry in the identity, present only
+        when True), so filtered and unfiltered reads never share a cache file.
 
     Returns
     -------
@@ -1307,7 +1329,7 @@ def read_eda_members(root, start, end, members=range(1, 11), varno=EDA_DEFAULT_V
     members = [int(m) for m in members]
     root = os.path.abspath(root)
     cache_dir = cache_dir or _default_eda_cache_dir()
-    identity = _eda_identity(root, members, varno, kind)
+    identity = _eda_identity(root, members, varno, kind, active_only)
     cycles = eda_cycles(start, end)
     if not cycles:
         raise ValueError('no 00/12 UTC cycle between %s and %s' % (start, end))
@@ -4296,3 +4318,1035 @@ def plot_ml_latitude(datasets, var='o3', date=None, diff=True, diff_pair=None,
         d.attrs['units'] = '%' if diff_pct else units
         data[name] = d
     return fig, axes, data
+
+
+# =============================================================================
+# MLS water vapour: ODB feedback and model-level humidity increments
+# =============================================================================
+#
+# Helpers to fetch, from MARS and with a safe on-disk cache, what is needed to
+# compare the MLS H2O (PWC) fit and the stratospheric humidity increments of
+# EDA control experiments (class e6, stream elda, number 0):
+#
+#   mls_cycle_times(cycle)            -> dates/times of the three retrievals
+#   retrieve_mls_feedback(...)        -> MFB (ODB, reportype 5004) of one cycle
+#   retrieve_q_increment_fields(...)  -> q (levels 1-137) + lnsp, 4v and fc+3 h
+#   ensure_codc()                     -> make ``import codc`` work (see below)
+#
+# A cycle is identified by the valid time of the 4v analysis, ``'YYYYMMDDHH'``
+# (09 or 21 UTC). The first guess is the forecast from 3 h earlier at step 3,
+# and the feedback file of that window is archived with andate/antime = the
+# cycle time + 3 h.
+
+#: Analysis hours (UTC) of the 12-h EDA windows the retrievals below are for.
+MLS_CYCLE_HOURS = (9, 21)
+
+#: Seconds before a MARS call is given up.
+MLS_MARS_TIMEOUT = 3600
+
+
+class MarsRetrievalError(RuntimeError):
+    """A MARS retrieval failed, or returned a file that failed the checks."""
+
+
+def ensure_codc():
+    """Make ``import codc`` work without setting ``LD_LIBRARY_PATH`` by hand.
+
+    ``findlibs`` looks for the odc library in a package called ``odc`` (the
+    wheel is called ``odclib``) and ``libodccore.so`` needs the eckit
+    libraries, which have no rpath. So: preload the eckit libraries into this
+    process, set ``ODC_DIR`` (the ``findlibs`` "home" lookup) and put the two
+    ``lib64`` directories on ``LD_LIBRARY_PATH`` for child processes (worker
+    processes that are exec'ed afresh read the ODB there). Does nothing if
+    ``import codc`` already works.
+
+    Returns
+    -------
+    bool
+        True if the workaround had to be applied, False if not needed.
+    """
+    import ctypes
+    import glob
+    import importlib.util
+    try:
+        import codc  # noqa: F401
+        return False
+    except (RuntimeError, OSError):
+        pass
+    site = os.path.dirname(os.path.dirname(importlib.util.find_spec('odclib').origin))
+    odc, eck = os.path.join(site, 'odclib'), os.path.join(site, 'eckitlib')
+    os.environ['LD_LIBRARY_PATH'] = os.pathsep.join(
+        [os.path.join(odc, 'lib64'), os.path.join(eck, 'lib64')]
+        + [p for p in os.environ.get('LD_LIBRARY_PATH', '').split(os.pathsep) if p])
+    os.environ.setdefault('ODC_DIR', odc)
+    pending = sorted(glob.glob(os.path.join(eck, 'lib64', '*.so')))
+    for _ in range(5):                 # a few passes: the libraries depend on each other
+        left = []
+        for lib in pending:
+            try:
+                ctypes.CDLL(lib, mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                left.append(lib)
+        pending = left
+        if not pending:
+            break
+    import codc  # noqa: F401
+    return True
+
+
+def mls_cycle_times(cycle):
+    """Dates and times of the MARS retrievals that belong to one EDA cycle.
+
+    Parameters
+    ----------
+    cycle : str or int
+        Valid time of the 4v analysis, ``'YYYYMMDDHH'``, with HH 09 or 21
+        (the 12-h EDA windows 21-09 and 09-21 UTC).
+
+    Returns
+    -------
+    dict
+        All dates are ``'YYYYMMDD'`` strings, all times ``'HH'`` strings:
+
+        ``cycle``      the key, ``'YYYYMMDDHH'``
+        ``4v_date``, ``4v_time``    the 4v analysis (= the cycle key)
+        ``fc_date``, ``fc_time``    base of the first-guess forecast, 3 h
+                                    before the cycle
+        ``fc_step``    3 (hours; the forecast is valid at the cycle time)
+        ``mfb_andate``, ``mfb_antime``  analysis date/time of the feedback
+                                    (MFB) file, 3 h after the cycle
+
+    The day, month and year rollovers are handled with :mod:`datetime`.
+    """
+    text = str(cycle).strip()
+    if len(text) != 10 or not text.isdigit():
+        raise ValueError(f"cycle must be 'YYYYMMDDHH', got {cycle!r}")
+    try:
+        t0 = datetime.datetime.strptime(text, '%Y%m%d%H')
+    except ValueError as exc:
+        raise ValueError(f"cycle {cycle!r} is not a valid 'YYYYMMDDHH' time") from exc
+    if t0.hour not in MLS_CYCLE_HOURS:
+        raise ValueError(f'cycle hour must be one of {MLS_CYCLE_HOURS} UTC, '
+                         f'got {t0.hour:02d} in {cycle!r}')
+    fc = t0 - datetime.timedelta(hours=3)
+    mfb = t0 + datetime.timedelta(hours=3)
+    return {
+        'cycle': text,
+        '4v_date': t0.strftime('%Y%m%d'), '4v_time': t0.strftime('%H'),
+        'fc_date': fc.strftime('%Y%m%d'), 'fc_time': fc.strftime('%H'),
+        'fc_step': 3,
+        'mfb_andate': mfb.strftime('%Y%m%d'), 'mfb_antime': mfb.strftime('%H'),
+    }
+
+
+def _mars_run(request, workdir):
+    """Run ``mars`` on a request text; return ``(returncode, output_text)``."""
+    import shutil
+    import subprocess
+    import tempfile
+    mars = shutil.which('mars') or '/usr/local/bin/mars'
+    fd, req_path = tempfile.mkstemp(suffix='.req', prefix='mars_', dir=workdir)
+    try:
+        with os.fdopen(fd, 'w') as fh:
+            fh.write(request)
+        try:
+            proc = subprocess.run([mars, req_path], capture_output=True,
+                                  text=True, timeout=MLS_MARS_TIMEOUT)
+        except subprocess.TimeoutExpired as exc:
+            out = exc.stdout or ''
+            if isinstance(out, bytes):
+                out = out.decode(errors='replace')
+            return -1, out + f'\nmars timed out after {MLS_MARS_TIMEOUT} s'
+        return proc.returncode, (proc.stdout or '') + (proc.stderr or '')
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(req_path)
+
+
+def _mars_to_file(requests, path, check, what):
+    """Retrieve into ``path`` through a temporary file, with a check.
+
+    ``requests`` is a list of complete MARS request texts, each writing to the
+    placeholder ``{target}``; they run in one MARS call and append to the same
+    file. The temporary
+    file is renamed to ``path`` only if every MARS call returns 0 and
+    ``check(tmp_path)`` returns no problems (a list of strings); otherwise it
+    is deleted and :class:`MarsRetrievalError` is raised with the end of the
+    MARS log. An existing ``path`` is left untouched on failure.
+    """
+    outdir = os.path.dirname(os.path.abspath(path))
+    os.makedirs(outdir, exist_ok=True)
+    tmp = f'{path}.part{os.getpid()}'
+    with contextlib.suppress(OSError):
+        os.remove(tmp)
+    log = ''
+    try:
+        # One MARS run, one request file: the retrieves append to the target.
+        rc, log = _mars_run('\n'.join(r.format(target=tmp) for r in requests),
+                            outdir)
+        if rc != 0:
+            raise MarsRetrievalError(
+                f'MARS failed for {what} (exit code {rc}). Last log lines:\n'
+                + '\n'.join(log.strip().splitlines()[-15:]))
+        if not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
+            raise MarsRetrievalError(
+                f'MARS returned no data for {what}. Last log lines:\n'
+                + '\n'.join(log.strip().splitlines()[-15:]))
+        problems = check(tmp)
+        if problems:
+            raise MarsRetrievalError(
+                f'MARS data for {what} failed the checks: ' + '; '.join(problems)
+                + '\nLast log lines:\n' + '\n'.join(log.strip().splitlines()[-8:]))
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+    return path
+
+
+def _check_mls_odb(path, andate, antime_hour, reportype=5004, varno=9):
+    """Problems (list of str, empty if fine) found in a retrieved MLS ODB file.
+
+    The file must be readable, non-empty, contain the ``reportype``, rows with
+    ``varno`` (9 = MLS precipitable water content layers), and have the
+    expected ``andate``/``antime``.
+    """
+    import earthkit.data as ekd
+    cols = ('andate', 'antime', 'reportype', 'varno@body')
+    try:
+        raw = ekd.from_source('file', path).to_pandas(
+            odc_read_odb_kwargs={'columns': cols})
+    except Exception as exc:               # unreadable / truncated ODB
+        return [f'ODB not readable: {type(exc).__name__}: {exc}']
+    if len(raw) == 0:
+        return ['ODB is empty']
+    problems = []
+    if int(reportype) not in set(raw['reportype'].unique().tolist()):
+        problems.append(f'no reportype {reportype}')
+    if not (raw['varno@body'].values == varno).any():
+        problems.append(f'no varno {varno} rows')
+    got = set(zip(raw['andate'].astype(int).tolist(),
+                  (raw['antime'].astype(int) // 10000).tolist()))
+    if got != {(int(andate), int(antime_hour))}:
+        problems.append(f'andate/antime(hour) {sorted(got)}, expected '
+                        f'{[(int(andate), int(antime_hour))]}')
+    return problems
+
+
+def _check_q_grib(path, valid_date, valid_time, expver, number, grid,
+                  msg_type, step):
+    """Problems (list of str, empty if fine) found in a q + lnsp GRIB file.
+
+    Expected: 137 ``q`` fields (levels 1..137, each once) and 1 ``lnsp`` field
+    (level 1), all valid at ``valid_date``/``valid_time`` (``'YYYYMMDD'`` and
+    ``'HH'``), with the given ``expver``, ``number``, ``msg_type`` (``'4v'`` or
+    ``'fc'``) and ``step``, on a regular lat/lon grid of ``grid`` degrees
+    (global, ``'dlon/dlat'``), with the vertical coordinate array (``pv``).
+    """
+    import eccodes
+    dlon, dlat = (float(x) for x in str(grid).split('/'))
+    ni, nj = int(round(360 / dlon)), int(round(180 / dlat)) + 1
+    want_vt = int(valid_time) * 100
+    q_levels, lnsp_levels, problems, n_msg = [], [], set(), 0
+    try:
+        with open(path, 'rb') as fh:
+            while True:
+                h = eccodes.codes_grib_new_from_file(fh)
+                if h is None:
+                    break
+                n_msg += 1
+                try:
+                    get = lambda k: eccodes.codes_get(h, k)    # noqa: E731
+                    name, level = get('shortName'), get('level')
+                    if name == 'q':
+                        q_levels.append(level)
+                    elif name == 'lnsp':
+                        lnsp_levels.append(level)
+                    else:
+                        problems.add(f'unexpected field {name}')
+                    if (get('validityDate'), get('validityTime')) != (int(valid_date), want_vt):
+                        problems.add('validity date/time is not '
+                                     f'{valid_date} {valid_time}')
+                    if get('number') != int(number):
+                        problems.add(f'number is not {number}')
+                    if str(get('expver')) != str(expver):
+                        problems.add(f'expver is not {expver}')
+                    if get('type') != msg_type:
+                        problems.add(f'type is not {msg_type}')
+                    if get('step') != int(step):
+                        problems.add(f'step is not {step}')
+                    if (get('gridType') != 'regular_ll' or get('Ni') != ni
+                            or get('Nj') != nj
+                            or abs(get('iDirectionIncrementInDegrees') - dlon) > 1e-6
+                            or abs(get('jDirectionIncrementInDegrees') - dlat) > 1e-6):
+                        problems.add(f'grid is not global regular {grid}')
+                    if not get('PVPresent') or get('numberOfVerticalCoordinateValues') < 2:
+                        problems.add('no pv array (vertical coordinate values)')
+                finally:
+                    eccodes.codes_release(h)
+    except Exception as exc:               # corrupt / truncated GRIB
+        return [f'GRIB not readable: {type(exc).__name__}: {exc}']
+    if sorted(q_levels) != list(range(1, 138)):
+        problems.add(f'q levels are not 1..137 once each ({len(q_levels)} q fields)')
+    if lnsp_levels != [1]:
+        problems.add(f'lnsp is not a single level-1 field ({len(lnsp_levels)} fields)')
+    if n_msg == 0:
+        problems.add('GRIB is empty')
+    return sorted(problems)
+
+
+def _use_cached(path, check, overwrite, what):
+    """True if ``path`` exists, ``overwrite`` is off, and ``check`` passes."""
+    if overwrite or not os.path.exists(path):
+        return False
+    problems = check(path)
+    if problems:
+        print(f'cached {what} {path} rejected ({"; ".join(problems)}); retrieving again')
+        return False
+    print(f'reusing cached {what} {path}')
+    return True
+
+
+def retrieve_mls_feedback(expver, cycle, outdir='odbfiles', cls='e6',
+                          stream='elda', number=0, reportype=5004,
+                          overwrite=False):
+    """Retrieve the MLS feedback (MFB, ODB) of one EDA cycle from MARS.
+
+    Parameters
+    ----------
+    expver : str or int
+        Experiment version, e.g. ``'6284'``.
+    cycle : str
+        4v valid time ``'YYYYMMDDHH'`` (see :func:`mls_cycle_times`). The
+        feedback is retrieved with ``date``/``time`` = cycle + 3 h.
+    outdir : str
+        Output directory (created if needed).
+    cls, stream, number, reportype
+        MARS class, stream, ensemble member and report type (5004 = MLS).
+    overwrite : bool
+        Retrieve again even if a valid cached file exists.
+
+    Returns
+    -------
+    str
+        ``<outdir>/mls_<expver>_<cls>_<stream>_<cycle>_<reportype>_n<number>.mfb``;
+        the member is part of the name, so files of different members never
+        replace or reuse each other. (The ODB has no ensemble-member column, so
+        the name is the only record of the member.)
+
+    An existing file is reused only if it passes the check (readable,
+    non-empty, contains ``reportype`` and varno 9 rows, expected
+    andate/antime). A new file is written under a temporary name and renamed
+    only after MARS returned 0 and the check passed. Raises
+    :class:`MarsRetrievalError` with the tail of the MARS log otherwise.
+    """
+    t = mls_cycle_times(cycle)
+    number = int(number)
+    path = os.path.join(
+        outdir,
+        f"mls_{expver}_{cls}_{stream}_{t['cycle']}_{reportype}_n{number}.mfb")
+
+    def check(p):
+        return _check_mls_odb(p, t['mfb_andate'], int(t['mfb_antime']), reportype)
+
+    what = f"MLS feedback {expver} {t['cycle']}"
+    if _use_cached(path, check, overwrite, what):
+        return path
+    request = (
+        'retrieve,\n'
+        f'    class={cls},\n    stream={stream},\n    expver={expver},\n'
+        f"    type=mfb,\n    date={t['mfb_andate']},\n"
+        f"    time={t['mfb_antime']}:00:00,\n    reportype={reportype},\n"
+        '    number=%s,\n    target="{target}"\n' % number)
+    print(f'retrieving {what} ...')
+    return _mars_to_file([request], path, check, what)
+
+
+def retrieve_q_increment_fields(expver, cycle, outdir='gribfiles', cls='e6',
+                                stream='elda', number=0, grid='1.0/1.0',
+                                overwrite=False):
+    """Retrieve the model-level humidity fields for one cycle's q increment.
+
+    Two GRIB files are retrieved, each with q (param 133, levels 1-137) and
+    ln(surface pressure) (param 152, level 1), both valid at the cycle time:
+
+    * ``'4v'``: the 4v analysis (``type=4v, anoffset=12, step=0``);
+    * ``'fc'``: the first guess, the forecast from 3 h earlier (``type=fc,
+      anoffset=3, step=3``).
+
+    The increment is then ``q(4v) - q(fc)``; each file carries its own lnsp
+    (and the vertical coordinate ``pv``) for the pressure of its levels.
+
+    Parameters
+    ----------
+    expver : str or int
+        Experiment version, e.g. ``'6284'``.
+    cycle : str
+        4v valid time ``'YYYYMMDDHH'`` (see :func:`mls_cycle_times`).
+    outdir : str
+        Output directory (created if needed).
+    cls, stream, number : MARS class, stream, ensemble member.
+    grid : str
+        Output lat/lon grid ``'dlon/dlat'`` in degrees.
+    overwrite : bool
+        Retrieve again even if valid cached files exist.
+
+    Returns
+    -------
+    dict
+        ``{'4v': path, 'fc': path}`` with paths
+        ``<outdir>/q_<expver>_<cls>_<stream>_<cycle>_<4v|fc>_n<number>.grib``.
+
+    Caching as in :func:`retrieve_mls_feedback`; the member is part of the
+    file name and a file is accepted only with 137 q fields + 1 lnsp field,
+    validity date/time = the cycle, the right expver/type/step, the GRIB
+    ``number`` key equal to the requested member, the requested grid and the
+    ``pv`` array.
+    """
+    t = mls_cycle_times(cycle)
+    number = int(number)
+    grid = str(grid)
+    kinds = {
+        '4v': dict(type='4v', anoffset=12, date=t['4v_date'], time=t['4v_time'],
+                   step=0),
+        'fc': dict(type='fc', anoffset=3, date=t['fc_date'], time=t['fc_time'],
+                   step=t['fc_step']),
+    }
+    paths = {}
+    for kind, k in kinds.items():
+        path = os.path.join(
+            outdir, f"q_{expver}_{cls}_{stream}_{t['cycle']}_{kind}_n{number}.grib")
+        paths[kind] = path
+
+        def check(p, k=k):
+            return _check_q_grib(p, t['4v_date'], t['4v_time'], expver, number,
+                                 grid, k['type'], k['step'])
+
+        what = f"q/lnsp {kind} {expver} {t['cycle']}"
+        if _use_cached(path, check, overwrite, what):
+            continue
+        # Every keyword in every request: MARS inherits from the previous one.
+        requests = []
+        for param, levelist in ((133, '1/to/137'), (152, '1')):
+            requests.append(
+                'retrieve,\n'
+                f'    class={cls},\n    stream={stream},\n    expver={expver},\n'
+                f"    type={k['type']},\n    anoffset={k['anoffset']},\n"
+                f"    date={k['date']},\n    time={k['time']},\n"
+                f"    step={k['step']},\n    levtype=ml,\n"
+                f'    levelist={levelist},\n    param={param},\n'
+                f'    number={number},\n    grid={grid},\n    target="{{target}}"\n')
+        print(f'retrieving {what} ...')
+        _mars_to_file(requests, path, check, what)
+    return paths
+
+
+#: ODB columns of the MLS feedback read by :func:`read_mls_feedback`.
+#: ``vertco_reference_1/2@body`` are the top and bottom of the MLS layer in Pa.
+MLS_ODB_COLUMNS = {
+    'lat': 'lat@hdr', 'lon': 'lon@hdr',
+    'p_top': 'vertco_reference_1@body', 'p_bottom': 'vertco_reference_2@body',
+    'obsvalue': 'obsvalue@body', 'fg_depar': 'fg_depar@body',
+    'an_depar': 'an_depar@body', 'obs_error': 'obs_error@errstat',
+    'final_obs_error': 'final_obs_error@errstat', 'fg_error': 'fg_error@errstat',
+    'datum_status': 'datum_status@body',
+}
+
+#: Molar-mass ratio Md/Mw (28.9644 / 18.01528) times 1e6: q [kg/kg] -> ppmv.
+Q_TO_PPMV = 1.0e6 * 28.9644 / 18.01528
+
+
+def read_mls_feedback(path, varno=9):
+    """Read the MLS layer observations of a feedback (MFB) file.
+
+    Parameters
+    ----------
+    path : str
+        ODB file from :func:`retrieve_mls_feedback`.
+    varno : int
+        ``varno@body`` to keep; 9 = MLS H2O as precipitable water content
+        (PWC) of a pressure layer (the file also holds varno 206 rows).
+
+    Returns
+    -------
+    pandas.DataFrame, one row per MLS layer observation, float64, with
+    ``lat``, ``lon``; ``p_top``, ``p_bottom`` [hPa] (``p_top < p_bottom``; from
+    ``vertco_reference_1@body`` = top and ``vertco_reference_2@body`` = bottom
+    of the layer, both stored in Pa); ``obsvalue``, ``fg_depar`` (O-B),
+    ``an_depar`` (O-A), ``obs_error``, ``final_obs_error``, ``fg_error``
+    (the PWC units of the ODB); ``datum_status`` (int); ``used`` = ``datum_status
+    == 1`` (active, not rejected) and ``rejected`` = ``(datum_status & 4) != 0``.
+
+    Rows that are neither used nor rejected (e.g. passive data) are dropped.
+    ``df.attrs['datum_status_counts']`` has the count of every ``datum_status``
+    value in the file before that (``{value: n}``). In the 6231 and 6284 files
+    of 2006-01-02 21 UTC only 1 (active) and 5 (active + the rejection bit 4)
+    occur.
+    """
+    df = read_odb(path, columns=MLS_ODB_COLUMNS, varno=varno,
+                  dtype=np.float64).drop(columns='time')
+    df[['p_top', 'p_bottom']] = df[['p_top', 'p_bottom']] / 100.0    # Pa -> hPa
+    status = df['datum_status'].round().astype(np.int64)
+    counts = {int(k): int(v) for k, v in status.value_counts().sort_index().items()}
+    df['datum_status'] = status
+    df['used'] = status == 1
+    df['rejected'] = (status & 4) != 0
+    df = df[df['used'] | df['rejected']].reset_index(drop=True)
+    df.attrs['datum_status_counts'] = counts
+    return df
+
+
+def mls_layer_stats(df):
+    """Statistics per MLS layer from :func:`read_mls_feedback` output.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        With ``p_top``, ``p_bottom`` [hPa], ``obsvalue``, ``fg_depar``,
+        ``an_depar``, ``final_obs_error``, ``fg_error``, ``used``, ``rejected``.
+
+    Returns
+    -------
+    pandas.DataFrame, one row per layer, sorted by pressure (top first):
+    ``p_top``, ``p_bottom``, ``p_mid`` (geometric mean) [hPa]; ``n_used`` and
+    ``n_rejected`` (each counted from its own rows); then, from the used rows
+    only: ``mean_obs``; ``mean_ob``, ``std_ob`` (O-B = ``fg_depar``);
+    ``mean_oa``, ``std_oa`` (O-A = ``an_depar``); ``rms_final_obs_error``;
+    ``rms_fg_error``; each of those again in per cent of ``mean_obs`` as
+    ``<name>_pct``; and ``reduction`` = 1 - std_oa / std_ob. ``std`` is the
+    population standard deviation (ddof 0). Layers without used rows have NaN
+    statistics.
+    """
+    d = df.assign(_top=df['p_top'].round(4), _bot=df['p_bottom'].round(4))
+    keys = ['_top', '_bot']
+    used = d[d['used']]
+    g = used.groupby(keys)
+    out = pd.DataFrame({
+        'n_used': g.size(),
+        'mean_obs': g['obsvalue'].mean(),
+        'mean_ob': g['fg_depar'].mean(),
+        'std_ob': g['fg_depar'].std(ddof=0),
+        'mean_oa': g['an_depar'].mean(),
+        'std_oa': g['an_depar'].std(ddof=0),
+        'rms_final_obs_error': g['final_obs_error'].agg(lambda x: np.sqrt(np.mean(np.square(x)))),
+        'rms_fg_error': g['fg_error'].agg(lambda x: np.sqrt(np.mean(np.square(x)))),
+    })
+    out = out.reindex(d.groupby(keys).size().index)
+    out['n_used'] = out['n_used'].fillna(0).astype(int)
+    out['n_rejected'] = d[d['rejected']].groupby(keys).size().reindex(out.index).fillna(0).astype(int)
+    for name in ('mean_ob', 'std_ob', 'mean_oa', 'std_oa',
+                 'rms_final_obs_error', 'rms_fg_error'):
+        out[f'{name}_pct'] = 100.0 * out[name] / out['mean_obs']
+    out['reduction'] = 1.0 - out['std_oa'] / out['std_ob']
+    out = out.reset_index().rename(columns={'_top': 'p_top', '_bot': 'p_bottom'})
+    out.insert(2, 'p_mid', np.sqrt(out['p_top'] * out['p_bottom']))
+    cols = ['p_top', 'p_bottom', 'p_mid', 'n_used', 'n_rejected', 'mean_obs']
+    cols += [c for c in out.columns if c not in cols]
+    return out.sort_values('p_top')[cols].reset_index(drop=True)
+
+
+def _read_q_lnsp_grib(path):
+    """Read a file from :func:`retrieve_q_increment_fields`.
+
+    Returns a dict with ``q`` (137, nlat, nlon) float64 [kg/kg] on levels
+    1..137, ``lnsp`` (nlat, nlon), ``lat`` (ascending, deg N), ``lon`` (deg E)
+    and ``pv`` (the 2 * 138 hybrid coefficients, A [Pa] then B).
+    """
+    import eccodes
+    q, lnsp, geo = {}, None, None
+    with open(path, 'rb') as fh:
+        while True:
+            h = eccodes.codes_grib_new_from_file(fh)
+            if h is None:
+                break
+            try:
+                name = eccodes.codes_get(h, 'shortName')
+                if geo is None:
+                    if (eccodes.codes_get(h, 'gridType') != 'regular_ll'
+                            or eccodes.codes_get(h, 'iScansNegatively')
+                            or eccodes.codes_get(h, 'jPointsAreConsecutive')):
+                        raise ValueError(f'{path}: unsupported grid layout')
+                    ni, nj = eccodes.codes_get(h, 'Ni'), eccodes.codes_get(h, 'Nj')
+                    lat = eccodes.codes_get_array(h, 'latitudes').reshape(nj, ni)[:, 0]
+                    lon = eccodes.codes_get_array(h, 'longitudes').reshape(nj, ni)[0, :]
+                    pv = eccodes.codes_get_array(h, 'pv')
+                    geo = (nj, ni, lat, lon, pv)
+                vals = eccodes.codes_get_values(h).reshape(geo[0], geo[1])
+                if name == 'q':
+                    q[eccodes.codes_get(h, 'level')] = vals
+                elif name == 'lnsp':
+                    lnsp = vals
+            finally:
+                eccodes.codes_release(h)
+    if sorted(q) != list(range(1, 138)) or lnsp is None:
+        raise ValueError(f'{path}: expected q on levels 1-137 and lnsp')
+    nj, ni, lat, lon, pv = geo
+    q = np.stack([q[k] for k in range(1, 138)])
+    if lat[0] > lat[-1]:                    # north to south in the file
+        q, lnsp, lat = q[:, ::-1, :], lnsp[::-1, :], lat[::-1]
+    return {'q': np.ascontiguousarray(q), 'lnsp': np.ascontiguousarray(lnsp),
+            'lat': np.asarray(lat), 'lon': np.asarray(lon), 'pv': np.asarray(pv)}
+
+
+def _full_level_pressure(pv, lnsp):
+    """Full-level pressure [Pa], shape (137, ...) of ``lnsp`` (``ln(ps/Pa)``).
+
+    Half levels are ``A + B ps`` from the GRIB ``pv`` array (A then B, 138
+    values each); the full level is the mean of its two half levels.
+    """
+    pv = np.asarray(pv, dtype=np.float64)
+    n = pv.size // 2
+    a, b = pv[:n], pv[n:]
+    ps = np.exp(np.asarray(lnsp, dtype=np.float64))
+    p_half = a[:, None, None] + b[:, None, None] * ps[None]
+    return 0.5 * (p_half[:-1] + p_half[1:])
+
+
+def mls_default_pressure_levels(pv):
+    """Default pressure levels [hPa] for :func:`q_increment_on_pressure`.
+
+    The standard-atmosphere (ps = 1013.25 hPa) full-level pressures of the
+    L137 model levels between 0.5 and 250 hPa, plus 200, 100, 70, 50, 30 and
+    10 hPa (model levels within 2 % of one of those are dropped), ascending.
+    ``pv`` is the hybrid coefficient array of the GRIB files.
+    """
+    std = _full_level_pressure(pv, np.full((1, 1), np.log(101325.0)))[:, 0, 0] / 100.0
+    std = std[(std >= 0.5) & (std <= 250.0)]
+    extra = np.array([200.0, 100.0, 70.0, 50.0, 30.0, 10.0])
+    keep = ~np.any(np.isclose(std[:, None], extra[None, :], rtol=0.02), axis=1)
+    return np.unique(np.round(np.concatenate([std[keep], extra]), 3))
+
+
+def _interp_logp(q, p_full, p_target):
+    """Linear interpolation of ``q`` (137, ...) in log p to ``p_target`` [Pa].
+
+    ``p_full`` has the shape of ``q`` and increases with the first axis.
+    Returns (n_target, ...) with NaN above the first and below the last full
+    level (no extrapolation).
+    """
+    logp = np.log(p_full)
+    out = np.full((len(p_target),) + q.shape[1:], np.nan)
+    for i, pt_ in enumerate(p_target):
+        lt = np.log(pt_)
+        hi = (logp < lt).sum(axis=0)                  # first level with p >= target
+        ok = (hi > 0) & (hi < q.shape[0])
+        hi_c = np.clip(hi, 1, q.shape[0] - 1)
+        lo_c = hi_c - 1
+        lp_lo = np.take_along_axis(logp, lo_c[None], 0)[0]
+        lp_hi = np.take_along_axis(logp, hi_c[None], 0)[0]
+        q_lo = np.take_along_axis(q, lo_c[None], 0)[0]
+        q_hi = np.take_along_axis(q, hi_c[None], 0)[0]
+        w = (lt - lp_lo) / (lp_hi - lp_lo)
+        out[i] = np.where(ok, q_lo + w * (q_hi - q_lo), np.nan)
+    return out
+
+
+def q_increment_on_pressure(paths, levels_hpa=None):
+    """Specific-humidity background, analysis and increment on pressure levels.
+
+    Parameters
+    ----------
+    paths : dict
+        ``{'4v': path, 'fc': path}`` from :func:`retrieve_q_increment_fields`
+        (analysis and first guess, each with q on model levels 1-137 and lnsp).
+    levels_hpa : sequence of float, optional
+        Target pressures [hPa]; default :func:`mls_default_pressure_levels`.
+
+    Returns
+    -------
+    xarray.Dataset with, in ppmv (1e6 q Md/Mw, :data:`Q_TO_PPMV`):
+
+    * ``q_bg`` (first guess, fc + 3 h), ``q_an`` (4v) and ``inc`` = ``q_an -
+      q_bg`` on ``(pressure, latitude, longitude)``. The full-level pressure
+      of each field comes from the ``pv`` array and that field's own lnsp
+      (4v and fc separately), q is interpolated linearly in log p, and the
+      result is NaN above the top and below the lowest model full level, i.e.
+      below the surface.
+    * ``inc_ml``: the increment on the model levels, ``(hybrid, latitude,
+      longitude)`` (float32), to check where the analysis changes nothing
+      (exactly 0 means identical fields).
+
+    Latitude is ascending. Memory is about 70 MB per 137-level field in
+    float64, so process one experiment at a time.
+    """
+    an = _read_q_lnsp_grib(paths['4v'])
+    bg = _read_q_lnsp_grib(paths['fc'])
+    if (an['q'].shape != bg['q'].shape or not np.allclose(an['lat'], bg['lat'])
+            or not np.allclose(an['lon'], bg['lon'])):
+        raise ValueError('4v and fc fields are not on the same grid')
+    levels = (mls_default_pressure_levels(an['pv']) if levels_hpa is None
+              else np.asarray(levels_hpa, dtype=np.float64))
+    p_t = levels * 100.0
+    q_an = _interp_logp(an['q'], _full_level_pressure(an['pv'], an['lnsp']), p_t) * Q_TO_PPMV
+    q_bg = _interp_logp(bg['q'], _full_level_pressure(bg['pv'], bg['lnsp']), p_t) * Q_TO_PPMV
+    inc_ml = ((an['q'].astype(np.float32) - bg['q'].astype(np.float32))
+              .astype(np.float64) * Q_TO_PPMV).astype(np.float32)
+    dims = ('pressure', 'latitude', 'longitude')
+    attrs = {'units': 'ppmv'}
+    return xr.Dataset(
+        {'q_bg': (dims, q_bg, attrs), 'q_an': (dims, q_an, attrs),
+         'inc': (dims, q_an - q_bg, attrs),
+         'inc_ml': (('hybrid', 'latitude', 'longitude'), inc_ml, attrs)},
+        coords={'pressure': ('pressure', levels, {'units': 'hPa'}),
+                'hybrid': np.arange(1, 138),
+                'latitude': an['lat'], 'longitude': an['lon']},
+        attrs={'paths': json.dumps(dict(paths))})
+
+
+def q_increment_summary(incs, levels_hpa=(200, 100, 70, 50, 30, 10)):
+    """Area-weighted size of the q increment per level and experiment.
+
+    Parameters
+    ----------
+    incs : dict {label: xarray.Dataset}
+        Datasets from :func:`q_increment_on_pressure` (``inc``, ``q_bg``).
+    levels_hpa : sequence of float
+        Levels to summarise; each must be a level of every dataset.
+
+    Returns
+    -------
+    pandas.DataFrame, one row per (label, level), with columns ``label``,
+    ``pressure`` [hPa], ``rms_inc_ppmv`` = sqrt(sum(w inc^2) / sum(w)),
+    ``mean_bg_ppmv`` = sum(w q_bg) / sum(w), ``rms_pct`` = 100 rms_inc_ppmv /
+    mean_bg_ppmv and ``valid_fraction`` (share of the area weight with data).
+    The weight is w = cos(latitude); points where ``inc`` or ``q_bg`` is NaN
+    (below the surface) are left out.
+    """
+    rows = []
+    for label, ds in incs.items():
+        w2d = np.cos(np.deg2rad(ds['latitude'].values))[:, None] * np.ones(ds['longitude'].size)
+        for lev in levels_hpa:
+            sel = ds.sel(pressure=lev, method='nearest')
+            if not np.isclose(float(sel['pressure']), lev, rtol=1e-6):
+                raise KeyError(f'{label}: no {lev} hPa level in the dataset')
+            inc, bg = sel['inc'].values, sel['q_bg'].values
+            ok = np.isfinite(inc) & np.isfinite(bg)
+            w = np.where(ok, w2d, 0.0)
+            sw = w.sum()
+            if sw == 0:
+                rms = mean_bg = np.nan
+            else:
+                rms = np.sqrt(np.sum(w * np.where(ok, inc, 0.0) ** 2) / sw)
+                mean_bg = np.sum(w * np.where(ok, bg, 0.0)) / sw
+            rows.append({'label': label, 'pressure': float(lev),
+                         'rms_inc_ppmv': rms, 'mean_bg_ppmv': mean_bg,
+                         'rms_pct': 100.0 * rms / mean_bg,
+                         'valid_fraction': sw / w2d.sum()})
+    return pd.DataFrame(rows)
+
+
+# -----------------------------------------------------------------------------
+# MLS water vapour: figures
+# -----------------------------------------------------------------------------
+# Each function takes a dict {label: data} (any number of experiments, the
+# insertion order is the column / legend order) and returns the Figure.
+
+#: Pressure ticks [hPa] of the log-pressure axes of the MLS figures.
+MLS_PRESSURE_TICKS = (0.1, 0.3, 1, 3, 10, 30, 50, 70, 100, 200)
+
+
+def _nice_ceil(x):
+    """Round ``x > 0`` up to 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 or 10 times a power of 10."""
+    if not np.isfinite(x) or x <= 0:
+        return 1.0
+    e = 10.0 ** np.floor(np.log10(x))
+    for m in (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10):
+        if m * e >= x * (1 - 1e-9):
+            return float(m * e)
+    return float(10 * e)
+
+
+def _label_colors(labels):
+    """One colour per experiment label (tab10 order), the same in all figures."""
+    return {k: plt.get_cmap('tab10')(i % 10) for i, k in enumerate(labels)}
+
+
+def _log_pressure_axis(ax, pmin, pmax, ticks=MLS_PRESSURE_TICKS):
+    """Log pressure y axis, ``pmin`` at the top, labelled ticks inside the range."""
+    from matplotlib.ticker import NullFormatter
+    ax.set_yscale('log')
+    ax.set_ylim(pmax, pmin)
+    shown = [t for t in ticks if pmin <= t <= pmax]
+    ax.set_yticks(shown)
+    ax.set_yticklabels([f'{t:g}' for t in shown])
+    ax.yaxis.set_minor_formatter(NullFormatter())
+
+
+def plot_mls_pwc_profiles(stats, title=None):
+    """Fit of the analysis to MLS PWC per layer, one panel per experiment.
+
+    Parameters
+    ----------
+    stats : dict {label: pandas.DataFrame}
+        Output of :func:`mls_layer_stats` for each experiment.
+    title : str, optional
+        Figure title.
+
+    One panel per experiment shows, against the layer pressure (log, 0.1 hPa
+    at the top) and in per cent of the mean observed layer PWC (log x):
+    std(O-B) (red, solid, dots), std(O-A) (blue, dashed, squares), the final
+    observation error (black, dotted) and the background error (grey,
+    dash-dot). A last panel compares the reduction 1 - std(O-A)/std(O-B)
+    [%] of all experiments (linear x). Returns the figure.
+    """
+    labels = list(stats)
+    n = len(labels)
+    fig, axes = plt.subplots(1, n + 1, sharey=True, figsize=(4.3 * (n + 1), 6.2),
+                             gridspec_kw={'width_ratios': [1] * n + [0.85]},
+                             layout='constrained')
+    axes = np.atleast_1d(axes)
+    for ax in axes[1:n]:
+        ax.sharex(axes[0])
+    for ax, k in zip(axes[:n], labels):
+        s = stats[k]
+        p = s['p_mid']
+        ax.plot(s['std_ob_pct'], p, color='tab:red', ls='-', marker='o', ms=3,
+                label='std(o - b)')
+        ax.plot(s['std_oa_pct'], p, color='tab:blue', ls='--', marker='s', ms=3,
+                label='std(o - a)')
+        ax.plot(s['rms_final_obs_error_pct'], p, color='k', ls=':', lw=1.6,
+                label='obs error (final)')
+        ax.plot(s['rms_fg_error_pct'], p, color='grey', ls='-.', lw=1.6,
+                label='background error')
+        ax.set_xscale('log')
+        ax.set_title(f'MLS PWC, {k}', fontsize=10)
+        ax.set_xlabel('% of mean observed layer PWC')
+        ax.grid(True, which='both', alpha=0.3)
+    axes[0].legend(loc='lower right', fontsize=8)
+    axes[0].set_ylabel('layer pressure (hPa)')
+    pmin = min(float(stats[k]['p_top'].min()) for k in labels)
+    pmax = max(float(stats[k]['p_bottom'].max()) for k in labels)
+    _log_pressure_axis(axes[0], 0.9 * pmin, 1.1 * pmax)
+
+    ax = axes[-1]
+    colors = _label_colors(labels)
+    for k in labels:
+        s = stats[k]
+        ax.plot(100.0 * s['reduction'], s['p_mid'], color=colors[k], marker='o',
+                ms=3, label=f"{k} (n used {int(s['n_used'].sum())})")
+    ax.axvline(0, color='k', lw=0.8)
+    ax.set_title('reduction 1 - std(o - a) / std(o - b)', fontsize=10)
+    ax.set_xlabel('% of std(o - b)')
+    ax.grid(True, which='both', alpha=0.3)
+    ax.legend(loc='upper right', fontsize=8)
+    if title:
+        fig.suptitle(title)
+    return fig
+
+
+def _mls_layer_rows(df, level):
+    """Rows of a :func:`read_mls_feedback` frame whose layer contains ``level`` [hPa].
+
+    A level on a layer boundary belongs to the layer above it, ``p_top < level
+    <= p_bottom``: this reproduces the counts on the maps of the 6231 report
+    (100 hPa is in the 82.5-100 hPa layer, 10 hPa in 8.25-10 hPa).
+    """
+    return df[(df['p_top'] < level) & (level <= df['p_bottom'])]
+
+
+def plot_q_increment_maps(incs, levels=(200, 100, 70, 50, 30, 10), mls=None,
+                          title=None, scale='row'):
+    """Maps of the q increment, rows = pressure levels, columns = experiments.
+
+    Parameters
+    ----------
+    incs : dict {label: xarray.Dataset}
+        Output of :func:`q_increment_on_pressure`; the levels must be in it.
+    levels : sequence of float
+        Pressure levels [hPa], one row each.
+    mls : dict {label: pandas.DataFrame}, optional
+        :func:`read_mls_feedback` output per experiment. If given, the MLS
+        profiles whose layer contains the level (``p_top < level <=
+        p_bottom``, as in the 6231 report) are drawn: used as black dots, rejected as magenta
+        crosses, and their numbers go into the panel title.
+    title : str, optional
+    scale : {'row', 'panel'}
+        ``'row'`` (default): one symmetric colour scale per row, shared by all
+        experiments, and one colour bar per row. ``'panel'``: every panel has
+        its own symmetric scale and colour bar, which shows the pattern of an
+        experiment whose increments are much smaller than those of another.
+
+    The increment [ppmv] uses ``RdBu_r``; a symmetric scale is the 98th
+    percentile of the absolute increment (over all experiments at that level
+    for ``'row'``, of the panel itself for ``'panel'``), rounded up to 1, 1.5,
+    2, 2.5, 3, 4, 5, 6, 8 x 10^k. Returns the figure.
+    """
+    import cartopy.crs as ccrs
+    if scale not in ('row', 'panel'):
+        raise ValueError(f"scale must be 'row' or 'panel', got {scale!r}")
+    per_panel = scale == 'panel'
+    labels, levels = list(incs), list(levels)
+    nrow, ncol = len(levels), len(labels)
+    if per_panel:
+        fig = plt.figure(figsize=(4.6 * ncol + 0.6, 3.3 * nrow + 0.9))
+        gs = fig.add_gridspec(nrow, ncol, wspace=0.10, hspace=0.45, left=0.03,
+                              right=0.97, top=0.94 if title else 0.97, bottom=0.03)
+    else:
+        fig = plt.figure(figsize=(4.6 * ncol + 1.3, 2.6 * nrow + 0.9))
+        gs = fig.add_gridspec(nrow, ncol + 1, width_ratios=[1] * ncol + [0.03],
+                              wspace=0.10, hspace=0.32, left=0.03, right=0.90,
+                              top=0.94 if title else 0.97, bottom=0.03)
+    proj = ccrs.PlateCarree()
+    # longitudes -180..180 plus a repeated first column to close the map
+    lon_src = incs[labels[0]]['longitude'].values
+    lon_w = ((lon_src + 180.0) % 360.0) - 180.0
+    order = np.argsort(lon_w)
+    lon_plot = np.append(lon_w[order], lon_w[order][0] + 360.0)
+    for i, lev in enumerate(levels):
+        fields = {}
+        for k in labels:
+            sel = incs[k].sel(pressure=lev, method='nearest')
+            if not np.isclose(float(sel['pressure']), lev, rtol=1e-6):
+                raise KeyError(f'{k}: no {lev} hPa level in the dataset')
+            f = sel['inc'].values[:, order]
+            fields[k] = np.concatenate([f, f[:, :1]], axis=1)
+        def _vmax(arrs):
+            v = np.abs(np.concatenate([a[np.isfinite(a)] for a in arrs]))
+            return _nice_ceil(np.percentile(v, 98)) if v.size else 1.0
+        vmax = None if per_panel else _vmax(fields.values())
+        cs = None
+        for j, k in enumerate(labels):
+            if per_panel:
+                vmax = _vmax([fields[k]])
+            clev = np.linspace(-vmax, vmax, 21)
+            ax = fig.add_subplot(gs[i, j], projection=proj)
+            ax.set_global()
+            cs = ax.contourf(lon_plot, incs[k]['latitude'].values, fields[k],
+                             levels=clev, cmap='RdBu_r', extend='both',
+                             transform=proj)
+            ax.coastlines(linewidth=0.4)
+            head = f'{k}, {lev:g} hPa'
+            if mls is not None and k in mls:
+                rows = _mls_layer_rows(mls[k], lev)
+                u, r = rows[rows['used']], rows[rows['rejected']]
+                ax.scatter(u['lon'], u['lat'], s=2.5, c='k', marker='o',
+                           linewidths=0, transform=proj, zorder=3)
+                ax.scatter(r['lon'], r['lat'], s=6, c='magenta', marker='x',
+                           linewidths=0.5, transform=proj, zorder=4)
+                head += f'  (MLS used {len(u)}, rejected {len(r)})'
+            ax.set_title(head, fontsize=8)
+            if per_panel:
+                cb = fig.colorbar(cs, ax=ax, orientation='horizontal',
+                                  fraction=0.06, pad=0.05, shrink=0.85)
+                cb.set_label('ppmv', fontsize=8)
+                cb.ax.tick_params(labelsize=7)
+                cb.set_ticks(np.linspace(-vmax, vmax, 5))
+        if not per_panel:
+            cax = fig.add_subplot(gs[i, ncol])
+            cb = fig.colorbar(cs, cax=cax)
+            cb.set_label('ppmv', fontsize=8)
+            cb.ax.tick_params(labelsize=7)
+            cb.set_ticks(np.linspace(-vmax, vmax, 5))
+    if title:
+        fig.suptitle(title)
+    return fig
+
+
+def _zonal_mean_pair(ds, pmin, pmax):
+    """Zonal mean of inc [% of the zonal-mean background] and of q_bg [ppmv]."""
+    sub = ds.sel(pressure=slice(pmin, pmax))
+    bg = np.nanmean(sub['q_bg'].values, axis=2)
+    inc = np.nanmean(sub['inc'].values, axis=2)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        pct = 100.0 * inc / bg
+    return sub['pressure'].values, sub['latitude'].values, pct, bg
+
+
+def plot_q_increment_zonal(incs, pmin=1, pmax=200, vmax=None, title=None):
+    """Zonal-mean q increment in % of the zonal-mean background, per experiment.
+
+    Parameters
+    ----------
+    incs : dict {label: xarray.Dataset}
+        Output of :func:`q_increment_on_pressure`.
+    pmin, pmax : float
+        Pressure range [hPa]; ``pmin`` is at the top of the log axis.
+    vmax : float, optional
+        Symmetric colour limit [%], shared by all panels. Default: the 95th
+        percentile of the absolute values above 100 hPa (within the range) of
+        all experiments, rounded up to 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 x 10^k.
+    title : str, optional
+
+    Latitude against log pressure, one panel per experiment, one colour bar,
+    grey contours of the zonal-mean background [ppmv]. Returns the figure.
+    """
+    labels = list(incs)
+    zm = {k: _zonal_mean_pair(incs[k], pmin, pmax) for k in labels}
+    if vmax is None:
+        vals = []
+        for p, _, pct, _ in zm.values():
+            v = np.abs(pct[p <= 100.0])
+            vals.append(v[np.isfinite(v)])
+        vals = np.concatenate(vals)
+        vmax = _nice_ceil(np.percentile(vals, 95)) if vals.size else 1.0
+    clev = np.linspace(-vmax, vmax, 21)
+    n = len(labels)
+    fig, axes = plt.subplots(1, n, sharey=True, figsize=(5.0 * n + 1.2, 5.2),
+                             layout='constrained', squeeze=False)
+    axes = axes[0]
+    bg_levels = np.array([1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 50, 100, 200], dtype=float)
+    cs = None
+    for ax, k in zip(axes, labels):
+        p, lat, pct, bg = zm[k]
+        cs = ax.contourf(lat, p, pct, levels=clev, cmap='RdBu_r', extend='both')
+        inside = bg_levels[(bg_levels >= np.nanmin(bg)) & (bg_levels <= np.nanmax(bg))]
+        if inside.size:
+            cl = ax.contour(lat, p, bg, levels=inside, colors='dimgrey',
+                            linewidths=0.7)
+            ax.clabel(cl, fontsize=7, fmt='%g')
+        _log_pressure_axis(ax, pmin, pmax, ticks=(1, 2, 5, 10, 30, 50, 70, 100, 200))
+        ax.set_xlim(-90, 90)
+        ax.set_xlabel('latitude')
+        ax.set_title(k, fontsize=10)
+        for t in (10, 30, 50, 70, 100):
+            if pmin < t < pmax:
+                ax.axhline(t, color='grey', lw=0.4, ls=':')
+    axes[0].set_ylabel('pressure (hPa)')
+    cb = fig.colorbar(cs, ax=list(axes), pad=0.02, shrink=0.9)
+    cb.set_ticks(np.linspace(-vmax, vmax, 5))
+    cb.set_label('% of zonal-mean background')
+    fig.suptitle(title or 'Zonal-mean q increment (4v - fc+3h); grey contours: '
+                 'zonal-mean background (ppmv)', fontsize=10)
+    return fig
+
+
+def plot_q_increment_rms_profile(incs, pmin=1, pmax=200, title=None):
+    """Global RMS q increment in % of the mean background against pressure.
+
+    Parameters
+    ----------
+    incs : dict {label: xarray.Dataset}
+        Output of :func:`q_increment_on_pressure`; every level of each
+        dataset inside ``pmin``-``pmax`` hPa is used.
+    pmin, pmax : float
+        Pressure range [hPa]; ``pmin`` is at the top of the log axis.
+    title : str, optional
+
+    One line per experiment of ``rms_pct`` of :func:`q_increment_summary`
+    (cos-lat weighted RMS increment / weighted mean background, log x).
+    Levels where the increment is exactly zero cannot be drawn on the log
+    axis and are left out. Returns the figure.
+    """
+    colors = _label_colors(list(incs))
+    fig, ax = plt.subplots(figsize=(5.6, 6.0), layout='constrained')
+    zero_above = 0.0
+    for k, ds in incs.items():
+        lev = ds['pressure'].values
+        lev = lev[(lev >= pmin) & (lev <= pmax)]
+        s = q_increment_summary({k: ds}, levels_hpa=lev)
+        pct = s['rms_pct'].where(s['rms_pct'] > 0)
+        zero = s['pressure'][s['rms_pct'] == 0]
+        if len(zero):
+            zero_above = max(zero_above, float(zero.max()))
+        ax.plot(pct, s['pressure'], color=colors[k], marker='o', ms=3, label=k)
+    ax.set_xscale('log')
+    _log_pressure_axis(ax, pmin, pmax, ticks=(1, 2, 5, 10, 30, 50, 70, 100, 200))
+    ax.set_xlabel('RMS increment, % of mean background (cos-lat weighted)')
+    ax.set_ylabel('pressure (hPa)')
+    ax.grid(True, which='both', alpha=0.3)
+    ax.legend(loc='best', fontsize=9)
+    if zero_above:
+        ax.text(0.02, 0.02, f'exactly zero increment (not drawn)\nat {zero_above:.3g} hPa and above',
+                transform=ax.transAxes, fontsize=8, va='bottom')
+    ax.set_title(title or 'Global RMS q increment (4v - fc+3h)', fontsize=10)
+    return fig
