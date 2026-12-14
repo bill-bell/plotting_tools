@@ -12,11 +12,21 @@ mkdir -p log
 mkdir -p odbfiles
 
 # Check required and optional arguments
-# Required: DATE_START, DATE_END, EXPVER
-# Optional with defaults: CLASS=e6, TYPE=mfb, REPTYPES=all, NUMBER=1, GET_MEMBERS=false
+# Positional arguments, in order:
+#   $1  DATE_START   (required) first date, YYYYMMDD
+#   $2  DATE_END     (required) last date, YYYYMMDD
+#   $3  EXPVER       (required) experiment version
+#   $4  CLASS        (default: e6)
+#   $5  STREAM       (default: enda)
+#   $6  TYPE         (default: mfb)
+#   $7  REPTYPES     (default: all)
+#   $8  NUMBER       (default: 0; "all" = 0/to/10)
+#   $9  GET_MEMBERS  (default: false)
+#   $10 FILTER       (default: false)
+#   $11 CYCLE        (default: 00:00:00/12:00:00)
 if [ $# -lt 3 ]; then
-    echo "Usage: $0 <DATE_START> <DATE_END> <EXPVER> [CLASS] [TYPE] [REPTYPES] [NUMBER] [GET_MEMBERS] [FILTER]"
-    echo "Defaults: CLASS=e6 TYPE=mfb REPTYPES=all NUMBER=1 GET_MEMBERS=false FILTER=false"
+    echo "Usage: $0 <DATE_START> <DATE_END> <EXPVER> [CLASS] [STREAM] [TYPE] [REPTYPES] [NUMBER] [GET_MEMBERS] [FILTER] [CYCLE]"
+    echo "Defaults: CLASS=e6 STREAM=enda TYPE=mfb REPTYPES=all NUMBER=0 GET_MEMBERS=false FILTER=false CYCLE=00:00:00/12:00:00"
     exit 1
 fi
 
@@ -48,7 +58,7 @@ fi
 
 if [ "$NUMBER" = "all" ]; then
     NUMBER="0/to/10"
-else:
+else
     NUMBER="${NUMBER}"
 fi
 

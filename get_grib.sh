@@ -31,10 +31,6 @@ TIME="${10:-00:00:00}"
 TYPE="${11:-an}"
 GRID="${12:-24}"
 AREA="${13:-}"
-# if stream is oper or lwda, set number to 1 (?????)
-# if [ "$STREAM" = "oper" ] || [ "$STREAM" = "lwda" ]; then
-#     NUMBER="1"
-# fi
 
 STR_ITER=""
 # if type is 4i, get iterations 0/1/2
