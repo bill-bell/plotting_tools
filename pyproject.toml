@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "plotting_tools"
+version = "0.1.0"
+description = "Plotting and diagnostics tools for IFS / EDA experiments (model levels, observation space, GRIB and ODB data)."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "pandas",
+    "xarray",
+    "matplotlib",
+    "scipy",
+]
+
+[project.optional-dependencies]
+grib = ["earthkit-data", "eccodes", "cfgrib"]
+odb = ["earthkit-data", "pyodc", "odclib", "pyarrow"]
+maps = ["cartopy"]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["plotting_tools*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
