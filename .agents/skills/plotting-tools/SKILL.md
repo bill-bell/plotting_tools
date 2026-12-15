@@ -198,6 +198,23 @@ manoeuvre). NASA SPDF holds copies of the same Level 2A data. Downloads are larg
 do not run them in a test or by surprise. Command line:
 `python -m plotting_tools.readers.saber --start YYYY-MM --end YYYY-MM --dest <folder>`.
 See `examples/saber_example.ipynb`.
+## Aura MLS v6 Level 2 (download from NASA GES DISC)
+
+```python
+# needs h5py and requests; login from the urs.earthdata.nasa.gov entry of ~/.netrc
+res = pt.download_aura_mls('MLS_data', '2010-05-01', '2010-10-31')   # ML2T v006 by default
+# -> MLS_data/ML2T.006/2010/MLS-Aura_L2GP-Temperature_v06-01-c01_2010dDDD.he5, resumable
+files = pt.find_aura_mls_files('MLS_data', period=('2010-05-01', '2010-05-31'))
+mls = pt.read_aura_mls_days(files)          # Dataset(profile, level), same names as UARS-MLS
+good = mls['T'].where(mls['quality_ok'])    # v6 DQD 3.23.6 screening (pt.AURA_MLS_T_SCREENING)
+res = pt.colocate_profiles(model, mls, var='t')
+```
+
+Downloads take minutes (about 2.4 MB per day): do not run them in a test or by
+surprise. Command line: `python -m plotting_tools.readers.aura_mls --start
+YYYY-MM-DD --end YYYY-MM-DD --dest <folder>`. An HTML page instead of HDF5
+means the Earthdata account has not authorized "NASA GESDISC DATA ARCHIVE".
+See `examples/aura_mls_example.ipynb`.
 
 ## MARS retrieval (not executed by default)
 

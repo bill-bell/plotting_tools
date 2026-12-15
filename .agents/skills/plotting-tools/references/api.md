@@ -163,6 +163,20 @@ TIMED/SABER temperature profiles: download the monthly files and read them.
 - `pt.read_saber_months` -- Read several monthly files (see :func:`read_saber_month`) along ``profile``.
 
 Constants: `pt.SABER_GATS_URL`, `pt.SABER_PRODUCT`, `pt.SABER_FILL`
+## `plotting_tools.readers.aura_mls`
+
+Aura MLS Level 2 (L2GP) profiles: download from NASA GES DISC and read.
+
+- `pt.aura_mls_tai93_to_utc` -- Convert MLS TAI-93 times (s since 1993-01-01, with leap seconds) to UTC.
+- `pt.aura_mls_file_date` -- Date (``datetime64[D]``) of an MLS L2 day file from its ``YYYYdDDD`` tag.
+- `pt.aura_mls_file_urls` -- URLs of the MLS L2 day files between two dates (inclusive).
+- `pt.download_aura_mls` -- Download the MLS L2 day files between two dates from GES DISC.
+- `pt.check_aura_mls_file` -- True if ``path`` is an HDF5 file with the expected MLS swath.
+- `pt.find_aura_mls_files` -- MLS L2 day files below a folder (recursive), sorted by date.
+- `pt.read_aura_mls_day` -- Read one MLS L2GP day file into a screened Dataset ``(profile, level)``.
+- `pt.read_aura_mls_days` -- Read several MLS L2GP day files and concatenate them on ``profile``.
+
+Constants: `pt.AURA_MLS_GESDISC_URL`, `pt.AURA_MLS_PRODUCT`, `pt.AURA_MLS_VERSION`, `pt.AURA_MLS_FILL`, `pt.AURA_MLS_T_SCREENING`
 
 ## `plotting_tools.plotting.axes`
 

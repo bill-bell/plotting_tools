@@ -50,6 +50,10 @@ readers.saber
     TIMED/SABER temperature: monthly files from the SABER data server
     (``download_saber``) read into ``(profile, level)`` Datasets, optionally
     interpolated to fixed pressures (``read_saber_months``).
+readers.aura_mls
+    Aura MLS Level 2 (L2GP, v6) profiles: download from NASA GES DISC with an
+    Earthdata ``.netrc`` login (``download_aura_mls``) and screened reading
+    into ``(profile, level)`` Datasets (``read_aura_mls_days``).
 plotting.axes
     Secondary pressure / height / model-level y axes.
 plotting.timeseries
@@ -153,6 +157,7 @@ _MODULES = (
     'levels', 'regions', 'cycles', 'interpolation', 'stats', 'mars',
     'readers.odb', 'readers.eda', 'readers.grib', 'readers.external',
     'readers.saber',
+    'readers.aura_mls',
     'plotting.axes', 'plotting.timeseries', 'plotting.profiles',
     'plotting.sections', 'plotting.maps',
 )
