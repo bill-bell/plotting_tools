@@ -20,6 +20,7 @@ dependencies = [
 grib = ["earthkit-data", "eccodes", "cfgrib"]
 odb = ["earthkit-data", "pyodc", "odclib", "pyarrow"]
 maps = ["cartopy"]
+mls = ["h5py", "requests"]
 test = ["pytest"]
 
 [tool.setuptools.packages.find]
