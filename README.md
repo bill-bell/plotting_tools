@@ -11,7 +11,9 @@ Python tools for diagnosing IFS / EDA / ERA6 experiments:
 - MLS-type layer observations and humidity / temperature increments on
   pressure levels (statistics, profiles, zonal sections);
 - track maps: any gridded field with observation tracks on top;
-- colocation of model fields with observed profiles (radiosondes, UARS-MLS);
+- colocation of model fields with observed profiles (radiosondes, UARS-MLS, Aura MLS);
+- Aura MLS v6 Level 2 profiles: download from NASA GES DISC (Earthdata `.netrc`
+  login) and screened reading;
 - MARS retrievals (GRIB and ODB) from Python, plus two Slurm scripts.
 
 ```python
@@ -27,6 +29,7 @@ The plot functions return figures; they never save them.
 | notebook | content | data |
 |---|---|---|
 | `examples/examples.ipynb` | zonal-mean sections, level and region timeseries with differences, EDA reliability, track maps, colocation, MARS retrieval (shown, not executed) | `examples/data` (about 9 MB, in the repo) |
+| `examples/aura_mls_example.ipynb` | Aura MLS v6 temperature, May-Oct 2010: download (shown), screening, profile maps, zonal-mean sections and band time series in the upper stratosphere and mesosphere | the downloaded `.he5` files (about 440 MB); the notebook names the folder, data not in the repo |
 | `examples/uars_mls_example.ipynb` | UARS-MLS temperature profiles colocated with two experiments (ERA5 0001, ERA6 6112): profile and latitude-band differences | `/perm/ecm3692/data/202610_T_profiles/`; **needs access to `/perm/ecm3692`**, the data are not shared and not in the repo |
 
 `examples/data/README.md` describes the example files;
@@ -36,7 +39,8 @@ The plot functions return figures; they never save them.
 
 The package needs numpy, pandas, xarray, matplotlib and scipy. Optional
 libraries are imported only when a function needs them: GRIB (`earthkit-data`,
-`eccodes`, `cfgrib`), ODB (`pyodc`, `pyarrow`), maps (`cartopy`).
+`eccodes`, `cfgrib`), ODB (`pyodc`, `pyarrow`), maps (`cartopy`), Aura MLS
+(`h5py`, `requests`).
 
 **Option 1: symlink and `sys.path` (no installation).** The notebooks keep a
 symlink to a clone of this repository next to them:
@@ -55,7 +59,7 @@ import plotting_tools as pt
 
 ```bash
 pip install -e .                 # core dependencies
-pip install -e '.[grib,odb,maps,test]'    # with the extras
+pip install -e '.[grib,odb,maps,mls,test]'    # with the extras
 ```
 
 Extras: `grib`, `odb`, `maps`, `test`.
@@ -79,7 +83,7 @@ GRIB file first, then call `pt.ensure_codc()`, then read ODB.
 | `plotting_tools/interpolation.py` | model level <-> pressure, log-p interpolation, binning, colocation with observed profiles |
 | `plotting_tools/stats.py` | observation statistics, profiles, spread-skill, zonal / time means and differences, layer statistics, increment summaries |
 | `plotting_tools/mars.py` | MARS requests: `pt.build_request`, `pt.retrieve_grib`, `pt.retrieve_odb`, `pt.retrieve_an_fg` |
-| `plotting_tools/readers/` | `odb.py` (ODB), `eda.py` (EDA members and control), `grib.py` (GRIB, increments), `external.py` (obstat, UARS-MLS) |
+| `plotting_tools/readers/` | `odb.py` (ODB), `eda.py` (EDA members and control), `grib.py` (GRIB, increments), `external.py` (obstat, UARS-MLS), `aura_mls.py` (Aura MLS L2: GES DISC download, reader) |
 | `plotting_tools/plotting/` | `timeseries.py`, `profiles.py`, `sections.py`, `maps.py`, `axes.py` (secondary axes), `_common.py` |
 | `definitions/` | ODB lookup tables and `L137_def.csv` |
 | `tests/` | pytest smoke tests on the example data |

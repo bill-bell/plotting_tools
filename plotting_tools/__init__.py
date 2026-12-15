@@ -46,6 +46,10 @@ readers.grib
 readers.external
     One-off sources: gzipped obstat ``USER.<obstype>.*`` departure files and
     UARS-MLS level 3 files.
+readers.aura_mls
+    Aura MLS Level 2 (L2GP, v6) profiles: download from NASA GES DISC with an
+    Earthdata ``.netrc`` login (``download_aura_mls``) and screened reading
+    into ``(profile, level)`` Datasets (``read_aura_mls_days``).
 plotting.axes
     Secondary pressure / height / model-level y axes.
 plotting.timeseries
@@ -148,6 +152,7 @@ import importlib as _importlib
 _MODULES = (
     'levels', 'regions', 'cycles', 'interpolation', 'stats', 'mars',
     'readers.odb', 'readers.eda', 'readers.grib', 'readers.external',
+    'readers.aura_mls',
     'plotting.axes', 'plotting.timeseries', 'plotting.profiles',
     'plotting.sections', 'plotting.maps',
 )

@@ -1,7 +1,7 @@
 ---
 name: plotting-tools
-description: Use the `plotting_tools` Python package (import plotting_tools as pt) to read and plot IFS / EDA / ERA6 experiment diagnostics - model-level GRIB fields (zonal-mean sections, level-vs-time panels, region timeseries, experiment differences), ODB observation departures (profiles, spread-skill / reliability, EDA members), MLS-type layer statistics, humidity / temperature increments on pressure levels, track maps, colocation of model fields with observed profiles, UARS-MLS reading, and MARS retrievals. Use it when writing or running analysis notebooks or scripts on ECMWF experiment data, or when asked for these plots.
-compatibility: Python 3.9+ with numpy, pandas, xarray, matplotlib; extras for GRIB (earthkit-data, eccodes, cfgrib), ODB (pyodc, pyarrow) and maps (cartopy). MARS retrievals need the ECMWF `mars` client.
+description: Use the `plotting_tools` Python package (import plotting_tools as pt) to read and plot IFS / EDA / ERA6 experiment diagnostics - model-level GRIB fields (zonal-mean sections, level-vs-time panels, region timeseries, experiment differences), ODB observation departures (profiles, spread-skill / reliability, EDA members), MLS-type layer statistics, humidity / temperature increments on pressure levels, track maps, colocation of model fields with observed profiles, UARS-MLS reading, Aura MLS v6 download (NASA GES DISC) and reading, and MARS retrievals. Use it when writing or running analysis notebooks or scripts on ECMWF experiment data, or when asked for these plots.
+compatibility: Python 3.9+ with numpy, pandas, xarray, matplotlib; extras for GRIB (earthkit-data, eccodes, cfgrib), ODB (pyodc, pyarrow), maps (cartopy) and Aura MLS (h5py, requests). MARS retrievals need the ECMWF `mars` client.
 ---
 
 # plotting_tools
@@ -175,6 +175,24 @@ res = pt.colocate_profiles(exps['0001'], mls, var='t')     # same layout as the 
 ```
 
 The files need access to `/perm/ecm3692`. See `examples/uars_mls_example.ipynb`.
+
+## Aura MLS v6 Level 2 (download from NASA GES DISC)
+
+```python
+# needs h5py and requests; login from the urs.earthdata.nasa.gov entry of ~/.netrc
+res = pt.download_aura_mls('MLS_data', '2010-05-01', '2010-10-31')   # ML2T v006 by default
+# -> MLS_data/ML2T.006/2010/MLS-Aura_L2GP-Temperature_v06-01-c01_2010dDDD.he5, resumable
+files = pt.find_aura_mls_files('MLS_data', period=('2010-05-01', '2010-05-31'))
+mls = pt.read_aura_mls_days(files)          # Dataset(profile, level), same names as UARS-MLS
+good = mls['T'].where(mls['quality_ok'])    # v6 DQD 3.23.6 screening (pt.AURA_MLS_T_SCREENING)
+res = pt.colocate_profiles(model, mls, var='t')
+```
+
+Downloads take minutes (about 2.4 MB per day): do not run them in a test or by
+surprise. Command line: `python -m plotting_tools.readers.aura_mls --start
+YYYY-MM-DD --end YYYY-MM-DD --dest <folder>`. An HTML page instead of HDF5
+means the Earthdata account has not authorized "NASA GESDISC DATA ARCHIVE".
+See `examples/aura_mls_example.ipynb`.
 
 ## MARS retrieval (not executed by default)
 
