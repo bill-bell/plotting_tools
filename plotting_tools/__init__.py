@@ -46,6 +46,10 @@ readers.grib
 readers.external
     One-off sources: gzipped obstat ``USER.<obstype>.*`` departure files and
     UARS-MLS level 3 files.
+readers.saber
+    TIMED/SABER temperature: monthly files from the SABER data server
+    (``download_saber``) read into ``(profile, level)`` Datasets, optionally
+    interpolated to fixed pressures (``read_saber_months``).
 plotting.axes
     Secondary pressure / height / model-level y axes.
 plotting.timeseries
@@ -148,6 +152,7 @@ import importlib as _importlib
 _MODULES = (
     'levels', 'regions', 'cycles', 'interpolation', 'stats', 'mars',
     'readers.odb', 'readers.eda', 'readers.grib', 'readers.external',
+    'readers.saber',
     'plotting.axes', 'plotting.timeseries', 'plotting.profiles',
     'plotting.sections', 'plotting.maps',
 )

@@ -150,6 +150,20 @@ Readers of one-off data sources.
 
 Constants: `pt.OBSTAT_COLUMNS`, `pt.OBSTAT_MISSING`, `pt.UARS_MLS_FILL_LIMIT`, `pt.UARS_MLS_GOOD_MMAF_STAT`, `pt.UARS_MLS_GOOD_QUALITY_TEMP`, `pt.UARS_MLS_LEVEL_INDEX_RANGE`, `pt.UARS_MLS_DAY1`
 
+## `plotting_tools.readers.saber`
+
+TIMED/SABER temperature profiles: download the monthly files and read them.
+
+- `pt.saber_file_name` -- File name of a monthly file, e.g. ``SABER_Temp_O3_H2O_May2010_v2.0.nc``.
+- `pt.saber_file_url` -- Address of a monthly file on the SABER data server.
+- `pt.download_saber` -- Download the monthly SABER files of the months from ``start`` to ``end``.
+- `pt.check_saber_file` -- True if ``path`` is a netCDF file (classic or netCDF-4/HDF5).
+- `pt.find_saber_files` -- Monthly SABER files below a folder (recursive), sorted by month.
+- `pt.read_saber_month` -- Read the temperature profiles of a monthly SABER file.
+- `pt.read_saber_months` -- Read several monthly files (see :func:`read_saber_month`) along ``profile``.
+
+Constants: `pt.SABER_GATS_URL`, `pt.SABER_PRODUCT`, `pt.SABER_FILL`
+
 ## `plotting_tools.plotting.axes`
 
 Secondary (pressure, height, model-level) and log-pressure y axes for model-level figures.

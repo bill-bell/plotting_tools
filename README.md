@@ -11,7 +11,9 @@ Python tools for diagnosing IFS / EDA / ERA6 experiments:
 - MLS-type layer observations and humidity / temperature increments on
   pressure levels (statistics, profiles, zonal sections);
 - track maps: any gridded field with observation tracks on top;
-- colocation of model fields with observed profiles (radiosondes, UARS-MLS);
+- colocation of model fields with observed profiles (radiosondes, UARS-MLS, SABER);
+- TIMED/SABER temperature: monthly files from the SABER data server, read and
+  optionally interpolated to fixed pressure levels;
 - MARS retrievals (GRIB and ODB) from Python, plus two Slurm scripts.
 
 ```python
@@ -28,6 +30,7 @@ The plot functions return figures; they never save them.
 |---|---|---|
 | `examples/examples.ipynb` | zonal-mean sections, level and region timeseries with differences, EDA reliability, track maps, colocation, MARS retrieval (shown, not executed) | `examples/data` (about 9 MB, in the repo) |
 | `examples/uars_mls_example.ipynb` | UARS-MLS temperature profiles colocated with two experiments (ERA5 0001, ERA6 6112): profile and latitude-band differences | `/perm/ecm3692/data/202610_T_profiles/`; **needs access to `/perm/ecm3692`**, the data are not shared and not in the repo |
+| `examples/saber_example.ipynb` | TIMED/SABER temperature, May-Oct 2010: download (shown), profiles on the native grid, the yaw cycle, zonal-mean temperature on pressure levels | the monthly `.nc` files (about 850 MB each); the notebook names the folder, data not in the repo |
 
 `examples/data/README.md` describes the example files;
 `examples/make_example_data.py` regenerates them.
@@ -36,7 +39,8 @@ The plot functions return figures; they never save them.
 
 The package needs numpy, pandas, xarray, matplotlib and scipy. Optional
 libraries are imported only when a function needs them: GRIB (`earthkit-data`,
-`eccodes`, `cfgrib`), ODB (`pyodc`, `pyarrow`), maps (`cartopy`).
+`eccodes`, `cfgrib`), ODB (`pyodc`, `pyarrow`), maps (`cartopy`), SABER
+(`netCDF4` or `scipy`, `requests`).
 
 **Option 1: symlink and `sys.path` (no installation).** The notebooks keep a
 symlink to a clone of this repository next to them:
@@ -79,7 +83,7 @@ GRIB file first, then call `pt.ensure_codc()`, then read ODB.
 | `plotting_tools/interpolation.py` | model level <-> pressure, log-p interpolation, binning, colocation with observed profiles |
 | `plotting_tools/stats.py` | observation statistics, profiles, spread-skill, zonal / time means and differences, layer statistics, increment summaries |
 | `plotting_tools/mars.py` | MARS requests: `pt.build_request`, `pt.retrieve_grib`, `pt.retrieve_odb`, `pt.retrieve_an_fg` |
-| `plotting_tools/readers/` | `odb.py` (ODB), `eda.py` (EDA members and control), `grib.py` (GRIB, increments), `external.py` (obstat, UARS-MLS) |
+| `plotting_tools/readers/` | `odb.py` (ODB), `eda.py` (EDA members and control), `grib.py` (GRIB, increments), `external.py` (obstat, UARS-MLS), `saber.py` (TIMED/SABER monthly files: download, reader) |
 | `plotting_tools/plotting/` | `timeseries.py`, `profiles.py`, `sections.py`, `maps.py`, `axes.py` (secondary axes), `_common.py` |
 | `definitions/` | ODB lookup tables and `L137_def.csv` |
 | `tests/` | pytest smoke tests on the example data |

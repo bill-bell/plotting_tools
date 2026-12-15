@@ -1,7 +1,7 @@
 ---
 name: plotting-tools
-description: Use the `plotting_tools` Python package (import plotting_tools as pt) to read and plot IFS / EDA / ERA6 experiment diagnostics - model-level GRIB fields (zonal-mean sections, level-vs-time panels, region timeseries, experiment differences), ODB observation departures (profiles, spread-skill / reliability, EDA members), MLS-type layer statistics, humidity / temperature increments on pressure levels, track maps, colocation of model fields with observed profiles, UARS-MLS reading, and MARS retrievals. Use it when writing or running analysis notebooks or scripts on ECMWF experiment data, or when asked for these plots.
-compatibility: Python 3.9+ with numpy, pandas, xarray, matplotlib; extras for GRIB (earthkit-data, eccodes, cfgrib), ODB (pyodc, pyarrow) and maps (cartopy). MARS retrievals need the ECMWF `mars` client.
+description: Use the `plotting_tools` Python package (import plotting_tools as pt) to read and plot IFS / EDA / ERA6 experiment diagnostics - model-level GRIB fields (zonal-mean sections, level-vs-time panels, region timeseries, experiment differences), ODB observation departures (profiles, spread-skill / reliability, EDA members), MLS-type layer statistics, humidity / temperature increments on pressure levels, track maps, colocation of model fields with observed profiles, UARS-MLS reading, TIMED/SABER temperature download and reading, and MARS retrievals. Use it when writing or running analysis notebooks or scripts on ECMWF experiment data, or when asked for these plots.
+compatibility: Python 3.9+ with numpy, pandas, xarray, matplotlib; extras for GRIB (earthkit-data, eccodes, cfgrib), ODB (pyodc, pyarrow), maps (cartopy) and SABER (netCDF4 or scipy, requests). MARS retrievals need the ECMWF `mars` client.
 ---
 
 # plotting_tools
@@ -175,6 +175,29 @@ res = pt.colocate_profiles(exps['0001'], mls, var='t')     # same layout as the 
 ```
 
 The files need access to `/perm/ecm3692`. See `examples/uars_mls_example.ipynb`.
+
+## TIMED/SABER temperature (monthly files from the SABER data server)
+
+```python
+# no login needed; about 800 MB per month
+res = pt.download_saber('SABER_data', '2010-05', '2010-10')
+# -> SABER_data/Temp_O3_H2O/v2.0/2010/SABER_Temp_O3_H2O_May2010_v2.0.nc (data version 2.07), resumable
+files = pt.find_saber_files('SABER_data', period=('2010-05-06', '2010-06-04'))
+saber = pt.read_saber_months(files, period=('2010-05-06', '2010-06-04'),
+                             pressure=[10, 1, 0.1, 0.01])   # ln-p interpolation, no extrapolation
+res = pt.colocate_profiles(model, saber, var='t')
+```
+
+Without `pressure=` the profiles stay on the native altitude grid with their own
+pressure per point (`(profile, level)` pressure, also accepted by
+`colocate_profiles`). Time and position are taken where a profile is nearest
+`ref_pressure` (1 hPa). The files have no quality flags: `quality_ok` marks
+temperatures between 100 and 400 K. SABER looks north or south (latitudes up to
+83 degrees on one side, 51 on the other) and switches about every 60 days (yaw
+manoeuvre). NASA SPDF holds copies of the same Level 2A data. Downloads are large:
+do not run them in a test or by surprise. Command line:
+`python -m plotting_tools.readers.saber --start YYYY-MM --end YYYY-MM --dest <folder>`.
+See `examples/saber_example.ipynb`.
 
 ## MARS retrieval (not executed by default)
 
